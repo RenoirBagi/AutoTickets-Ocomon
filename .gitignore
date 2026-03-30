@@ -1,0 +1,5 @@
+# Ambiente Virtual
+venv/
+
+# Environment variables
+.env
