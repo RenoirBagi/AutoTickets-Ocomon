@@ -10,7 +10,7 @@ load_dotenv()
 URL_OCOMON = "http://costalavos.ddns.net:2030/ocomon/login.php"
 USUARIO = os.getenv("OCOMON_USER")
 SENHA = os.getenv("OCOMON_PASS")
-PLANILHA_PATH = "status_report_renoir.xlsx"
+PLANILHA_PATH = "status_report.xlsx"
 # =================================================
 
 

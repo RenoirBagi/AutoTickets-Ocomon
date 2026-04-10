@@ -13,7 +13,7 @@ with sync_playwright() as p:
     page = context.new_page()
     page.goto(URL)
 
-    page.fill("input#user", "renoir")
+    page.fill("input#user", "TI")
     page.fill("input#pass", "cl1989@")
     page.click("button#bt_login")
     page.wait_for_selector("#OCOMON", timeout=10000)

@@ -1,0 +1,59 @@
+{
+    "Selecione a área": [],
+    "Diretoria": [
+        "Outros"
+    ],
+    "Equipamentos & Perifericos": [
+        "Câmera",
+        "Devolução de Empréstimo",
+        "Emprestimo",
+        "Nobreaks",
+        "Outros"
+    ],
+    "Projeto": [
+        "Outros"
+    ],
+    "Rede & Conectividade": [
+        "Câmera",
+        "Outros",
+        "internet"
+    ],
+    "Sistema & Aplicativos": [
+        "Contele",
+        "Costalavos 360",
+        "Implatação",
+        "Outros",
+        "Palm",
+        "RD Station",
+        "Totvs"
+    ],
+    "Suporte ao Usuario": [
+        "Anti-Virus",
+        "Automações",
+        "Backup",
+        "Compras",
+        "Documentação",
+        "Email",
+        "Estação de Trabalho",
+        "Financeiro",
+        "Gerenciar acessos",
+        "Hardware(Fisico)",
+        "Impressora",
+        "Liberação/Criação de acessos",
+        "Manutenção com Terceiros",
+        "Outros",
+        "Pacote Office",
+        "Perifericos",
+        "Projeto",
+        "Projetor",
+        "Rede & Servidores",
+        "Reunião",
+        "Sincronização",
+        "Sistema",
+        "Software(Programa)",
+        "Telefonia"
+    ],
+    "Treinamento": [
+        "Treinamento"
+    ]
+}

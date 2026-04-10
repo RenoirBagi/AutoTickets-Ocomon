@@ -3,3 +3,9 @@ venv/
 
 # Environment variables
 .env
+
+# Logs and temp files
+bot_output.txt
+relatorio_envio_ocomon.csv
+debug_totvs.py
+analyze_ocomon_fields.py

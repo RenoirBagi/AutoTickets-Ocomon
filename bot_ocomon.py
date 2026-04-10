@@ -2,6 +2,8 @@ import pandas as pd
 from playwright.sync_api import sync_playwright
 import time
 import os
+import csv
+from datetime import datetime
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -10,7 +12,8 @@ load_dotenv()
 URL_OCOMON = "http://costalavos.ddns.net:2030/ocomon/login.php"
 USUARIO = os.getenv("OCOMON_USER")
 SENHA = os.getenv("OCOMON_PASS")
-PLANILHA_PATH = "status_report_renoir.xlsx"
+PLANILHA_PATH = "status_report.xlsx"
+LOG_PATH = "relatorio_envio_ocomon.csv"
 # =================================================
 
 
@@ -67,50 +70,84 @@ def selecionar_por_texto(frame, selector, texto):
     return result["ok"]
 
 
+def selecionar_com_retry(frame, selector, texto, retries=2):
+    """Tenta selecionar uma opção com retentativas se não for encontrada de imediato."""
+    for i in range(retries + 1):
+        if selecionar_por_texto(frame, selector, texto):
+            return True
+        if i < retries:
+            print(f"    AVISO: Opção '{texto}' não encontrada no campo {selector}. Tentando novamente em 2s... ({i+1}/{retries})")
+            time.sleep(2)
+    return False
+
+
 def abrir_chamado(frame, area, tipo, descricao, contato, departamento):
-    """Preenche o formulário de abertura de chamado dentro do iframe."""
+    """Preenche o formulário de abertura de chamado com lógica de resiliência."""
 
     # Aguardar o formulário carregar
-    frame.wait_for_selector("select#idArea", state="attached", timeout=15000)
+    frame.wait_for_selector("select#idArea", state="visible", timeout=15000)
 
     # 1. Área Responsável
-    selecionar_por_texto(frame, "select#idArea", area)
-    time.sleep(1.5)  # Aguarda a página reagir e carregar Tipo de Solicitação
+    selecionar_com_retry(frame, "select#idArea", area)
+    
+    # AGUARDAR AJAX: O campo de "Tipo de Solicitação" (idProblema) deve carregar opções
+    try:
+        frame.wait_for_function("""(id) => {
+            let sel = document.querySelector(id);
+            return sel && sel.options.length > 1;
+        }""", "select#idProblema", timeout=12000)
+    except:
+        pass # Segue e tenta o retry interno do seletor
 
-    # 2. Tipo de Solicitação (carrega dinamicamente após selecionar área)
-    frame.wait_for_selector("select#idProblema", state="attached", timeout=10000)
-    selecionar_por_texto(frame, "select#idProblema", tipo)
-    time.sleep(0.5)
+    # 2. Tipo de Solicitação
+    time.sleep(0.5) # Micro-delay para estabilidade AJAX
+    if not selecionar_com_retry(frame, "select#idProblema", tipo):
+        raise Exception(f"Não foi possível selecionar o Tipo: {tipo}")
+
+    # AGUARDAR AJAX: O campo de "Departamento" (idLocal)
+    try:
+        frame.wait_for_function("""(id) => {
+            let sel = document.querySelector(id);
+            return sel && sel.options.length > 1;
+        }""", "select#idLocal", timeout=20000)
+    except:
+        pass
 
     # 3. Departamento
-    frame.wait_for_selector("select#idLocal", state="attached", timeout=10000)
-    selecionar_por_texto(frame, "select#idLocal", departamento)
     time.sleep(0.5)
+    if not selecionar_com_retry(frame, "select#idLocal", departamento):
+         raise Exception(f"Não foi possível selecionar o Departamento: {departamento}")
 
     # 4. Contato (Solicitante)
     frame.fill("input#contato", contato)
-
-    # 4.1 Telefone (fixo: 111)
     frame.fill("input#idTelefone", "111")
 
-    # 5. Descrição (Editor Summernote + textarea oculto)
-    # O Summernote usa um div.note-editable para exibição, mas o formulário envia o textarea#idDescricao
-    # Precisamos preencher AMBOS para a validação funcionar
+    # 5. Descrição (Editor Summernote)
     frame.evaluate("""(text) => {
-        // Preencher o editor visual
         let editor = document.querySelector('div.note-editable');
-        if (editor) { editor.innerHTML = '<p>' + text + '</p>'; }
-        // Sincronizar com o textarea oculto que o formulário realmente envia
+        if (editor) { 
+            editor.innerHTML = '<p>' + text + '</p>'; 
+            editor.dispatchEvent(new Event('input', {bubbles: true}));
+            editor.dispatchEvent(new Event('blur', {bubbles: true}));
+        }
         let textarea = document.querySelector('textarea#idDescricao');
-        if (textarea) { textarea.value = text; }
-        // Disparar evento para o Summernote reconhecer a mudança
-        if (editor) { editor.dispatchEvent(new Event('input', {bubbles: true})); }
+        if (textarea) { 
+            textarea.value = text;
+            textarea.dispatchEvent(new Event('change', {bubbles: true}));
+        }
     }""", descricao)
 
     # 6. Submeter o chamado
-    time.sleep(6)
-    #frame.click("button#idSubmit")
-    time.sleep(1.5)
+    frame.wait_for_selector("button#idSubmit", state="visible", timeout=5000)
+    time.sleep(0.8) # Garantia de renderização final
+    frame.click("button#idSubmit")
+    
+    # Aguarda confirmação de submissão (sumiço do botão ou carregamento da próxima tela)
+    try:
+        frame.wait_for_selector("button#idSubmit", state="hidden", timeout=15000)
+    except:
+        # Se o botão ainda está lá, pode ser um erro de validação do sistema
+        raise Exception("O formulário não foi processado após o clique em Enviar. Verifique os dados.")
 
 
 def main():
@@ -122,6 +159,14 @@ def main():
         return
 
     print(f"Total de chamados encontrados: {len(df)}")
+
+    sucesso = 0
+    erro = 0
+
+    # Inicializar arquivo de Log CSV
+    with open(LOG_PATH, mode='w', newline='', encoding='utf-8') as f:
+        writer = csv.writer(f)
+        writer.writerow(['Horário', 'Linha', 'Contato', 'Tipo', 'Status', 'Mensagem'])
 
     with sync_playwright() as p:
         try:
@@ -142,10 +187,8 @@ def main():
         page.wait_for_selector("#OCOMON", timeout=10000)
         print("Login realizado com sucesso!\n")
 
-        sucesso = 0
-        erro = 0
-
         for index, row in df.iterrows():
+            linha_excel = index + 2
             area = str(row.get("Área Responsável", "")).strip()
             tipo = str(row.get("Tipo de Solicitação", "")).strip()
             descricao = str(row.get("Descrição", "")).strip()
@@ -153,29 +196,39 @@ def main():
             departamento = str(row.get("Departamento", "")).strip()
 
             print(f"[{index + 1}/{len(df)}] Chamado: {contato} - {tipo}")
+            
+            status_envio = "Sucesso"
+            msg_envio = "OK"
 
             try:
                 # Navegar até Abrir Chamado
                 page.click("#OCOMON")
-                time.sleep(0.5)
                 page.click("text=Abrir Chamado")
-                time.sleep(2)
 
+                # Aguarda o Iframe e o campo inicial do formulário aparecerem
                 iframe = page.frame(name="iframeMain")
                 if iframe is None:
-                    print("  > ERRO: iframe 'iframeMain' não encontrado!")
-                    erro += 1
-                    continue
+                    raise Exception("iframe 'iframeMain' não encontrado!")
+                
+                # Aguarda o elemento inicial do formulário dentro do iframe para confirmar carregamento
+                iframe.wait_for_selector("select#idArea", state="visible", timeout=15000)
 
                 abrir_chamado(iframe, area, tipo, descricao, contato, departamento)
                 sucesso += 1
-                print(f"  > OK! (Submissão comentada por segurança)")
+                print(f"  > OK! Chamado submetido.")
 
             except Exception as ex:
                 erro += 1
+                status_envio = "Erro"
+                msg_envio = str(ex)
                 print(f"  > ERRO: {ex}")
                 page.goto(URL_OCOMON.replace("login.php", "index.php"))
                 page.wait_for_selector("#OCOMON", timeout=10000)
+
+            # Gravar no LOG
+            with open(LOG_PATH, mode='a', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                writer.writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), linha_excel, contato, tipo, status_envio, msg_envio])
 
         print(f"\n{'='*50}")
         print(f"Processamento concluído!")
